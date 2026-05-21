@@ -16,12 +16,14 @@ const express = require('express');
 const cors    = require('cors');
 
 // 2️⃣  Import route files and DB initializer
+const authRoutes      = require('./routes/auth');
 const materialsRoutes = require('./routes/materials');
 const voiceRoutes     = require('./routes/voice');
 const reportsRoutes   = require('./routes/reports');
 const usersRoutes     = require('./routes/users');
 const securityRoutes  = require('./routes/security');
 const initDB          = require('./db/init');
+const { authenticate, adminOnly, managerUp, workerUp } = require('./middleware/auth');
 
 // 3️⃣  Create the Express app
 const app  = express();
@@ -36,7 +38,7 @@ app.use(express.json());
 // ── Health-check route ──────────────────────────────────
 app.get('/', (req, res) => {
   res.json({
-    message: '🚀 AI Smart Inventory API is running',
+    message: '🚀 NexStock API is running',
     version: '1.0.0',
     endpoints: {
       materials: '/materials',
@@ -48,12 +50,22 @@ app.get('/', (req, res) => {
   });
 });
 
+app.get('/health', async (req, res) => {
+  const dbOk = await require('./db').isConnected();
+  res.status(dbOk ? 200 : 503).json({
+    status: dbOk ? 'healthy' : 'degraded',
+    database: dbOk ? 'connected' : 'unreachable — check AWS RDS instance is running and security group allows port 5432',
+    server: 'running',
+  });
+});
+
 // ── Mount routes ────────────────────────────────────────
-app.use('/materials', materialsRoutes);
-app.use('/voice',     voiceRoutes);
-app.use('/reports',   reportsRoutes);
-app.use('/users',     usersRoutes);
-app.use('/security',  securityRoutes);
+app.use('/auth',      authRoutes);                          // public: login/register
+app.use('/materials', authenticate, materialsRoutes);       // all authenticated users
+app.use('/voice',     authenticate, voiceRoutes);           // all authenticated users
+app.use('/reports',   authenticate, managerUp, reportsRoutes);  // manager + admin
+app.use('/users',     authenticate, adminOnly, usersRoutes);    // admin only
+app.use('/security',  authenticate, managerUp, securityRoutes); // manager + admin
 
 // ── Global error handler (catches unhandled route errors) ─
 app.use((err, req, res, next) => {
@@ -64,6 +76,7 @@ app.use((err, req, res, next) => {
 // ── Start server ────────────────────────────────────────
 app.listen(PORT, async () => {
   console.log(`\n🚀  Server running on http://localhost:${PORT}`);
+  console.log(`🔐  Auth API       →  http://localhost:${PORT}/auth`);
   console.log(`📦  Materials API  →  http://localhost:${PORT}/materials`);
   console.log(`🎤  Voice API      →  http://localhost:${PORT}/voice`);
   console.log(`📊  Reports API    →  http://localhost:${PORT}/reports`);

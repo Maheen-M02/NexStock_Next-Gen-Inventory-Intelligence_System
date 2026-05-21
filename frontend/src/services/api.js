@@ -78,4 +78,14 @@ export const createAuditLog = (logData) =>
 export const getComplianceStatus = () =>
   API.get('/security/compliance');
 
+// ── Blockchain API ──────────────────────────────────────
+export const getBlockchain = (params = {}) =>
+  API.get('/security/blockchain', { params });
+
+export const validateBlockchain = () =>
+  API.get('/security/blockchain/validate');
+
+export const recordToBlockchain = (data) =>
+  API.post('/security/blockchain/record', data);
+
 export default API;

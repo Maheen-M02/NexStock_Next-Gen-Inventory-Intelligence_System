@@ -6,16 +6,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { Pool } = require('pg');
-
-// Database connection
-const pool = new Pool({
-  user: process.env.DB_USER || 'postgres',
-  host: process.env.DB_HOST || 'localhost',
-  database: process.env.DB_NAME || 'inventory_db',
-  password: process.env.DB_PASSWORD || 'password',
-  port: process.env.DB_PORT || 5432,
-});
+const { addBlock, validateChain, getChain, getStats } = require('../helpers/blockchain');
 
 // Mock audit logs (in a real app, this would be in the database)
 let auditLogs = [];
@@ -216,49 +207,40 @@ router.get('/alerts', (req, res) => {
 });
 
 // ── POST /security/audit-log ───────────────────────────────
-// Add new audit log entry
+// Add new audit log entry (also writes to blockchain)
 router.post('/audit-log', (req, res) => {
   try {
     const { action, user, ip, resource, status = 'success', risk = 'low', details } = req.body;
 
     if (!action || !user) {
-      return res.status(400).json({
-        success: false,
-        error: 'Action and user are required'
-      });
+      return res.status(400).json({ success: false, error: 'Action and user are required' });
     }
 
     const newLog = {
-      id: Math.max(...auditLogs.map(log => log.id)) + 1,
+      id: Math.max(...auditLogs.map(log => log.id), 0) + 1,
       timestamp: new Date().toISOString(),
-      action,
-      user,
+      action, user,
       ip: ip || 'unknown',
       resource: resource || 'system',
-      status,
-      risk,
+      status, risk,
       details: details || 'Manual audit entry'
     };
 
-    auditLogs.unshift(newLog); // Add to beginning
+    auditLogs.unshift(newLog);
+    if (auditLogs.length > 1000) auditLogs = auditLogs.slice(0, 1000);
 
-    // Keep only last 1000 logs to prevent memory issues
-    if (auditLogs.length > 1000) {
-      auditLogs = auditLogs.slice(0, 1000);
-    }
+    // Write to blockchain
+    const block = addBlock({ ...newLog, type: 'AUDIT_EVENT' });
 
     res.status(201).json({
       success: true,
       data: newLog,
-      message: 'Audit log entry created'
+      blockchain: { blockIndex: block.index, blockHash: block.hash },
+      message: 'Audit log entry created and recorded on blockchain'
     });
   } catch (error) {
     console.error('Create audit log error:', error);
-    res.status(500).json({ 
-      success: false, 
-      error: 'Failed to create audit log entry',
-      details: error.message 
-    });
+    res.status(500).json({ success: false, error: 'Failed to create audit log entry', details: error.message });
   }
 });
 
@@ -296,6 +278,65 @@ router.get('/compliance', (req, res) => {
       error: 'Failed to fetch compliance data',
       details: error.message 
     });
+  }
+});
+
+// ── GET /security/blockchain ───────────────────────────────
+// Get full blockchain audit chain
+router.get('/blockchain', (req, res) => {
+  try {
+    const { limit = 20, offset = 0 } = req.query;
+    const fullChain = getChain();
+    const stats = getStats();
+    const paginated = fullChain.slice(-(parseInt(limit) + parseInt(offset))).reverse().slice(parseInt(offset), parseInt(offset) + parseInt(limit));
+
+    res.json({
+      success: true,
+      data: {
+        blocks: paginated,
+        stats,
+        total: fullChain.length,
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ── GET /security/blockchain/validate ─────────────────────
+// Validate the entire chain integrity
+router.get('/blockchain/validate', (req, res) => {
+  try {
+    const result = validateChain();
+    const stats = getStats();
+    res.json({ success: true, data: { ...result, ...stats } });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ── POST /security/blockchain/record ──────────────────────
+// Manually record any event to the blockchain
+router.post('/blockchain/record', (req, res) => {
+  try {
+    const { event, user, details, resource } = req.body;
+    if (!event) return res.status(400).json({ success: false, error: 'Event is required' });
+
+    const block = addBlock({
+      type: 'MANUAL_RECORD',
+      event, user: user || 'system',
+      resource: resource || 'system',
+      details: details || '',
+      timestamp: new Date().toISOString(),
+    });
+
+    res.status(201).json({
+      success: true,
+      data: block,
+      message: `Event recorded at block #${block.index}`
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 

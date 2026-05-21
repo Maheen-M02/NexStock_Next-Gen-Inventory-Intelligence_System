@@ -278,7 +278,7 @@ function AdvancedReports({ materials = [] }) {
         doc.setFontSize(8);
         doc.setTextColor(150, 150, 150);
         doc.text(
-          `Page ${i} of ${pageCount} | AI Smart Inventory System | ${new Date().toLocaleDateString()}`,
+          `Page ${i} of ${pageCount} | NexStock | ${new Date().toLocaleDateString()}`,
           pageWidth / 2,
           doc.internal.pageSize.height - 10,
           { align: 'center' }

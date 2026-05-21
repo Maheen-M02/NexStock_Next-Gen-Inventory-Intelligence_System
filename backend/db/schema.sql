@@ -1,8 +1,23 @@
 -- ═══════════════════════════════════════════════════════════
--- AI Smart Inventory — Database Schema
--- Run this in your AWS RDS PostgreSQL instance to create
--- the tables.  You can use pgAdmin, DBeaver, or the psql CLI.
+-- NexStock — Database Schema
 -- ═══════════════════════════════════════════════════════════
+
+-- 0) auth_users — authentication & role-based access
+CREATE TABLE IF NOT EXISTS auth_users (
+    id            SERIAL PRIMARY KEY,
+    name          VARCHAR(255) NOT NULL,
+    email         VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role          VARCHAR(50)  NOT NULL DEFAULT 'worker' 
+                  CHECK (role IN ('admin', 'manager', 'worker')),
+    is_active     BOOLEAN      NOT NULL DEFAULT true,
+    last_login    TIMESTAMP,
+    created_at    TIMESTAMP    DEFAULT NOW(),
+    updated_at    TIMESTAMP    DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_users_email ON auth_users(email);
+CREATE INDEX IF NOT EXISTS idx_auth_users_role  ON auth_users(role);
 
 -- 1) materials — stores every inventory item
 CREATE TABLE IF NOT EXISTS materials (
